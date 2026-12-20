@@ -74,6 +74,7 @@ body.night #note{opacity:.35}
   <button id="bSnow" class="on">Effects</button>
   <button id="bNight">Night mode</button>
   <button id="bHand">Hand control</button>
+  <button id="bGdbg">Gesture info</button>
   <button id="bCal">Calendar</button>
   <button id="bFull">Full screen</button>
   <button id="bSpot">Spotify</button>
@@ -538,10 +539,12 @@ body.fcopen #snow{visibility:hidden}
 #gfx span{font-size:1.6em;line-height:1}#gfx em{font-style:normal}
 #hdot{position:fixed;z-index:21;right:calc(max(14px,env(safe-area-inset-right)) + 50px);bottom:calc(max(14px,env(safe-area-inset-bottom)) + 17px);width:8px;height:8px;border-radius:50%;background:var(--accent,#f6d77f);opacity:0;transition:opacity .3s;pointer-events:none}
 #hdot.on{opacity:.45}
+#gdbg{position:fixed;left:max(14px,env(safe-area-inset-left));bottom:max(14px,env(safe-area-inset-bottom));z-index:70;padding:6px 12px;border-radius:12px;background:rgba(0,0,0,.55);color:#fff;font:13px/1.3 -apple-system,system-ui,sans-serif;pointer-events:none}
+#gdbg[hidden]{display:none}
 body.night #hdot.on{opacity:.2}
 </style>
 <div id="fcal" hidden><div class="fc"><div class="hd"><button type="button" data-fm="-1" aria-label="Previous month">&#8249;</button><h1 data-ft></h1><button type="button" data-fm="1" aria-label="Next month">&#8250;</button><div class="sp"></div><div class="now" data-fnow></div><button type="button" class="x" data-fx aria-label="Close calendar">&#10005;</button></div><div class="gr" data-fg></div><div class="ls" data-fl></div></div></div>
-<div id="gfx" aria-live="polite"></div><div id="hdot"></div>
+<div id="gfx" aria-live="polite"></div><div id="gdbg" hidden></div><div id="hdot"></div>
 <script>
 (function(){
 "use strict";
@@ -961,7 +964,7 @@ document.addEventListener("click",function(e){if(e.target.closest(".cal .ch b"))
 /* ===== Hand control with the front camera =====
    Google MediaPipe Gesture Recognizer (tasks-vision 1.4.0) runs on the iPad; no video leaves the device.
    Directions are from the user's point of view (the camera image is mirrored back). */
-var GCFG={swipe:.24,swipeP:.2,win:650,still:.07,holdMs:1200,pairMs:1000,cool:1300};
+var GCFG={swipe:.22,swipeP:.18,win:700,still:.08,holdMs:1100,pairMs:1600,cool:1200,minScore:.4};
 function GEngine(){
   var H=[],cool=0,palmT0=0,pX=0,pY=0,lastOpen=-1e9,lastFist=-1e9,thumbN=0,fistN=0,openN=0;
   return function(s){
@@ -979,7 +982,7 @@ function GEngine(){
           if(ang>=65&&ang<=115)r="volup";else if(ang<=-65&&ang>=-115)r="voldown";
           else if(ang>115&&ang<=160)r="calopen";else if(ang<-20&&ang>-65)r="calclose";}
         if(r)return fire(r)}}
-    if(s.g==="Thumb_Up"){if(++thumbN>=3)return fire("play",1500)}else thumbN=0;
+    if(s.g==="Thumb_Up"){if(++thumbN>=2)return fire("play",1500)}else thumbN=0;
     if(s.g==="Closed_Fist"){fistN++;if(fistN>=2&&!s.night&&t-lastOpen<GCFG.pairMs)return fire("nighton",1800);lastFist=t}else fistN=0;
     if(s.g==="Open_Palm"){openN++;if(openN>=2&&s.night&&t-lastFist<GCFG.pairMs)return fire("nightoff",1800);
       if(!palmT0||Math.hypot(s.x-pX,s.y-pY)>GCFG.still){palmT0=t;pX=s.x;pY=s.y}
@@ -1017,7 +1020,7 @@ function doGesture(a){
 var MPV="1.4.0",MP_MODELS=["https://storage.googleapis.com/mediapipe-tasks/gesture_recognizer/gesture_recognizer.task",
   "https://storage.googleapis.com/mediapipe-models/gesture_recognizer/gesture_recognizer/float16/1/gesture_recognizer.task"];
 function hcStop(){clearTimeout(HC.timer);if(HC.stream){HC.stream.getTracks().forEach(function(t){t.stop()});HC.stream=null}$("#hdot").classList.remove("on")}
-function hcOff(msg){HC.on=false;lsSet("clockHand","0");$("#bHand").classList.remove("on");hcStop();if(msg)toast(msg)}
+function hcOff(msg){HC.on=false;document.body.classList.remove("handon");$("#gdbg").hidden=true;lsSet("clockHand","0");$("#bHand").classList.remove("on");hcStop();if(msg)toast(msg)}
 function hcStart(){
   if(HC.starting||(HC.stream&&HC.rec))return;HC.starting=true;
   if(!(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia)){HC.starting=false;hcOff("The camera can't be used here. Open the clock in a Safari tab.");return}
@@ -1026,7 +1029,7 @@ function hcStart(){
   .then(function(st){HC.stream=st;HC.vid.srcObject=st;return HC.vid.play()})
   .then(function(){if(HC.rec)return;return import("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@"+MPV+"/vision_bundle.mjs").then(function(V){
       return V.FilesetResolver.forVisionTasks("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@"+MPV+"/wasm").then(function(fs){
-        function make(i,dl){return V.GestureRecognizer.createFromOptions(fs,{baseOptions:{modelAssetPath:MP_MODELS[i],delegate:dl},runningMode:"VIDEO",numHands:1})}
+        function make(i,dl){return V.GestureRecognizer.createFromOptions(fs,{baseOptions:{modelAssetPath:MP_MODELS[i],delegate:dl},runningMode:"VIDEO",numHands:1,minHandDetectionConfidence:.4,minHandPresenceConfidence:.4,minTrackingConfidence:.4})}
         return make(0,"GPU").catch(function(){return make(0,"CPU")}).catch(function(){return make(1,"CPU")}).then(function(r){HC.rec=r})})})})
   .then(function(){HC.starting=false;if(!HC.on){hcStop();return}gfx("\ud83d\udd90","Hand control on");loopHC()})
   .catch(function(e){HC.starting=false;
@@ -1034,19 +1037,26 @@ function hcStart(){
 }
 function loopHC(){
   clearTimeout(HC.timer);if(!HC.on||!HC.stream||!HC.rec)return;
-  var night=document.body.classList.contains("night");
+  var night=document.body.classList.contains("night"),t0=performance.now();
   if(!document.hidden&&HC.vid.readyState>=2){try{
-    var now=performance.now(),r=HC.rec.recognizeForVideo(HC.vid,now),g=null,x=null,y=null;
-    if(r&&r.landmarks&&r.landmarks.length){var p=r.landmarks[0][9];x=1-p.x;y=1-p.y;var c=r.gestures&&r.gestures[0]&&r.gestures[0][0];g=(c&&c.score>.55)?c.categoryName:"None"}
+    var now=t0,r=HC.rec.recognizeForVideo(HC.vid,now),g=null,x=null,y=null;HC.lab="no hand";
+    if(r&&r.landmarks&&r.landmarks.length){var p=r.landmarks[0][9];x=1-p.x;y=1-p.y;var c=r.gestures&&r.gestures[0]&&r.gestures[0][0];g=(c&&c.score>=GCFG.minScore)?c.categoryName:"None";HC.lab=c?c.categoryName+" "+Math.round(c.score*100)+"%":"hand"}
     $("#hdot").classList.toggle("on",x!=null);
     var a=ENG({t:now,g:g,x:x,y:y,night:night});if(a)doGesture(a);
+    var dt=performance.now()-t0;HC.ms=HC.ms?HC.ms*.85+dt*.15:dt;HC.n=(HC.n||0)+1;
+    if(now-(HC.fpsT||0)>1000){HC.fps=HC.n*1000/(now-(HC.fpsT||now-1000));HC.n=0;HC.fpsT=now}
+    if(HC.dbg){var d=$("#gdbg");d.textContent=(x!=null?"\ud83d\udd90 ":"")+HC.lab+" \u00b7 "+(HC.fps||0).toFixed(0)+" checks/s \u00b7 "+(HC.ms||0).toFixed(0)+" ms"}
   }catch(e){}}
-  HC.timer=setTimeout(loopHC,night?200:80);
+  var target=night?160:66,spent=performance.now()-t0;
+  HC.timer=setTimeout(loopHC,Math.max(5,target-spent));
 }
-$("#bHand").addEventListener("click",function(){HC.on=!HC.on;lsSet("clockHand",HC.on?"1":"0");this.classList.toggle("on",HC.on);HC.on?hcStart():(hcStop(),gfx("\ud83d\udd90","Hand control off"))});
+$("#bHand").addEventListener("click",function(){HC.on=!HC.on;document.body.classList.toggle("handon",HC.on);$("#gdbg").hidden=!(HC.on&&HC.dbg);lsSet("clockHand",HC.on?"1":"0");this.classList.toggle("on",HC.on);HC.on?hcStart():(hcStop(),gfx("\ud83d\udd90","Hand control off"))});
 document.addEventListener("visibilitychange",function(){if(document.hidden||!HC.on)return;
   if(!HC.stream||HC.stream.getVideoTracks().every(function(t){return t.readyState==="ended"})){HC.stream=null;hcStart()}else loopHC()});
-if(HC.on){$("#bHand").classList.add("on");hcStart()}
+HC.dbg=lsGet("gestDbg")!=="0";
+$("#bGdbg").classList.toggle("on",HC.dbg);
+$("#bGdbg").addEventListener("click",function(){HC.dbg=!HC.dbg;lsSet("gestDbg",HC.dbg?"1":"0");this.classList.toggle("on",HC.dbg);$("#gdbg").hidden=!(HC.on&&HC.dbg)});
+if(HC.on){$("#bHand").classList.add("on");document.body.classList.add("handon");$("#gdbg").hidden=!HC.dbg;hcStart()}
 
 $("#bCal").addEventListener("click",function(){openFull()});
 
@@ -1825,7 +1835,7 @@ var last=0,t0=performance.now(),RW=0,RH=0,RP=0;
 function frame(now){
   requestAnimationFrame(frame);
   if(document.hidden)return;
-  var night=document.body.classList.contains("night"),fps=night?8:(lite?20:30);
+  var night=document.body.classList.contains("night"),fps=night?8:(lite?20:30);if(document.body.classList.contains("handon"))fps=Math.min(fps,12);
   if(now-last<1000/fps-2)return;last=now;
   var vis=spots.filter(function(el){var r=el.getBoundingClientRect();el._w=r.width;el._h=r.height;return r.width>4&&r.height>4});
   if(!vis.length)return;
