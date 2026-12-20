@@ -73,8 +73,6 @@ body.night #note{opacity:.35}
   <span class="sep"></span>
   <button id="bSnow" class="on">Effects</button>
   <button id="bNight">Night mode</button>
-  <button id="bHand">Hand control</button>
-  <button id="bGdbg">Gesture info</button>
   <button id="bCal">Calendar</button>
   <button id="bFull">Full screen</button>
   <button id="bSpot">Spotify</button>
@@ -533,20 +531,9 @@ body.fcopen #snow{visibility:hidden}
 @media (orientation:portrait){#fcal .fc{grid-template-columns:1fr;grid-template-rows:auto 1fr auto}#fcal .hd{grid-column:1}#fcal .ls{max-height:30vh}
  #fcal .ev span{display:none}#fcal .ev{display:inline;font-size:clamp(16px,2.6vmin,24px)}#fcal .c{flex-direction:row;flex-wrap:wrap;align-content:flex-start}#fcal .c b{width:100%}}
 .cal .ch b{cursor:pointer}
-/* gesture feedback */
-#ghold{position:fixed;left:50%;bottom:9%;z-index:69;transform:translateX(-50%);display:flex;align-items:center;gap:12px;padding:10px 18px;border-radius:40px;background:rgba(0,0,0,.55);color:#fff;font:600 clamp(14px,2.2vmin,20px)/1.2 -apple-system,system-ui,sans-serif;pointer-events:none}
-#ghold span{font-size:1.6em}#ghold i{display:block;width:clamp(90px,16vmin,160px);height:8px;border-radius:5px;background:rgba(255,255,255,.25);overflow:hidden}#ghold b{display:block;height:100%;width:0;background:#ffd56b;border-radius:5px}
-#gfx{position:fixed;left:50%;bottom:9%;z-index:70;transform:translate(-50%,10px);display:flex;align-items:center;gap:12px;padding:12px 22px;border-radius:40px;background:rgba(0,0,0,.6);color:#fff;font-size:clamp(16px,2.4vmin,22px);opacity:0;pointer-events:none;transition:opacity .25s,transform .25s;-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
-#gfx.on{opacity:1;transform:translate(-50%,0)}
-#gfx span{font-size:1.6em;line-height:1}#gfx em{font-style:normal}
-#hdot{position:fixed;z-index:21;right:calc(max(14px,env(safe-area-inset-right)) + 50px);bottom:calc(max(14px,env(safe-area-inset-bottom)) + 17px);width:8px;height:8px;border-radius:50%;background:var(--accent,#f6d77f);opacity:0;transition:opacity .3s;pointer-events:none}
-#hdot.on{opacity:.45}
-#gdbg{position:fixed;left:max(14px,env(safe-area-inset-left));bottom:max(14px,env(safe-area-inset-bottom));z-index:70;padding:6px 12px;border-radius:12px;background:rgba(0,0,0,.55);color:#fff;font:13px/1.3 -apple-system,system-ui,sans-serif;pointer-events:none}
-#gdbg[hidden]{display:none}
-body.night #hdot.on{opacity:.2}
 </style>
 <div id="fcal" hidden><div class="fc"><div class="hd"><button type="button" data-fm="-1" aria-label="Previous month">&#8249;</button><h1 data-ft></h1><button type="button" data-fm="1" aria-label="Next month">&#8250;</button><div class="sp"></div><div class="now" data-fnow></div><button type="button" class="x" data-fx aria-label="Close calendar">&#10005;</button></div><div class="gr" data-fg></div><div class="ls" data-fl></div></div></div>
-<div id="gfx" aria-live="polite"></div><div id="ghold" hidden><span></span><i><b></b></i><em></em></div><div id="gdbg" hidden></div><div id="hdot"></div>
+
 <script>
 (function(){
 "use strict";
@@ -962,175 +949,6 @@ function closeFull(){fc.hidden=true;document.body.classList.remove("fcopen");cle
 fc.addEventListener("click",function(e){armFull();var b=e.target.closest("[data-fm]");if(b){fOff+=+b.getAttribute("data-fm");drawFull();return}if(e.target.closest("[data-fx]"))closeFull()});
 
 
-/* ===== Hand control with the front camera =====
-   Google MediaPipe Gesture Recognizer (tasks-vision 1.4.0) runs on the iPad; no video leaves the device.
-   Directions are from the user's point of view (the camera image is mirrored back). */
-var GCFG={pointMs:800,thumbMs:800,calMs:1000,fistMs:1000,showMs:250,waveAmp:.6,waveMs:900,waveTurns:3,awakeMs:5000,flat:1.35,shapeMs:300,pairMs:1000,still:.25,holdMs:1000,cool:1500,gap:350,minScore:.65,zoom:{x:.5,y:.5,w:.5,h:.5}};
-/* 👋 WAVE FIRST: wave a hand side to side; the clock then listens for 5 s. Without a wave nothing happens.
-   Then hold one shape STILL:
-   👉 point right 0.8 s = next song · 👈 point left 0.8 s = previous song
-   🖐 fingers spread 1 s = open / close full-screen calendar · ✊ fist 1 s = night mode on / off
-   👍 0.8 s = play · ✋ fingers together 1 s = pause
-   Each gesture keeps the clock listening for another 5 s. The shape you were waving with must change first.
-   While a shape is being held, a bar at the bottom fills up; drop the hand to cancel.
-   A gesture fires once; change the hand shape (or drop the hand) before it can fire again. */
-function GEngine(){
-  var cool=0,lastSeen=-1e9,thumbN=0,used=null,
-      k=null,kT0=0,kX=0,kY=0,prevK=null,prevDur=0,prevEnd=-1e9,st={c:null,f:0,awake:0},
-      awakeTo=0,wv={dir:0,ext:0,org:0,rev:[],n:0,o:0,since:0};
-  var NEED={ptR:"pointMs",ptL:"pointMs",spread:"calMs",fist:"fistMs",thumb:"thumbMs",flat:"holdMs"};
-  function eng(s){st.c=null;st.f=0;st.awake=Math.max(0,(awakeTo-s.t)/GCFG.awakeMs);
-    var t=s.t;
-    function cls(x){return x.pt?"pt"+x.pt:x.g==="Thumb_Up"?"thumb":(x.g==="Closed_Fist"||x.n===0)?"fist":x.n===6?"flat":x.n===5?"spread":"n"+x.n}
-    function reset(){k=null;thumbN=0;prevK=null;prevDur=0;prevEnd=-1e9}
-    if(s.x==null){if(t-lastSeen>GCFG.gap){reset();used=null;wv={dir:0,ext:0,org:0,rev:[],n:0,o:0,since:0}}return null}
-    lastSeen=t;
-    /* 👋 wave detector: count left/right turns of the hand, each swing at least waveAmp hand lengths */
-    var amp=GCFG.waveAmp*s.hl,X=s.X;
-    if(wv.dir!==0){wv.n++;wv.since++;if(s.n>=4||s.g==="Open_Palm")wv.o++}
-    if(wv.dir===0){if(!wv.rev.length&&wv.org===0)wv.org=X;if(Math.abs(X-wv.org)>amp){wv.dir=X>wv.org?1:-1;wv.ext=X}}
-    /* a turn only counts if the swing before it took at least 2 checks (a real movement, not a tracking jump) */
-    else if(wv.dir>0){if(X>wv.ext)wv.ext=X;else if(wv.ext-X>amp){if(wv.since>=2)wv.rev.push(t);wv.since=0;wv.dir=-1;wv.ext=X}}
-    else{if(X<wv.ext)wv.ext=X;else if(X-wv.ext>amp){if(wv.since>=2)wv.rev.push(t);wv.since=0;wv.dir=1;wv.ext=X}}
-    wv.rev=wv.rev.filter(function(q){return t-q<=GCFG.waveMs});
-    if(!wv.rev.length&&wv.dir!==0&&wv.n>30){wv={dir:0,ext:0,org:X,rev:[],n:0,o:0,since:0}}  /* slow drift: start over */
-    if(wv.rev.length>=GCFG.waveTurns&&wv.o>=wv.n*.5){
-      var wasAwake=t<awakeTo;awakeTo=t+GCFG.awakeMs;wv={dir:0,ext:0,org:0,rev:[],n:0,o:0,since:0};
-      if(!wasAwake){var wc=cls(s);if(wc==="spread"||wc==="flat"||wc==="n4")used=wc;   /* the open hand you waved with must change first */
-        k=null;st.awake=1;return "wake"}}
-    if(wv.dir===0&&!wv.rev.length&&Math.abs(X-wv.org)<amp*.2)wv.org=X;
-    var c=cls(s);
-    if(c!==k||Math.hypot(s.X-kX,s.Y-kY)>GCFG.still*s.hl){   /* new shape, or the hand moved: start timing again */
-      if(k!==null&&c!==k){prevK=k;prevDur=t-kT0;prevEnd=t}
-      k=c;kT0=t;kX=s.X;kY=s.Y}
-    var held=t-kT0;
-    if(used!==null&&c!==used)used=null;                   /* hand shape changed: ready again */
-    if(t>=awakeTo){k=c;kT0=t;kX=s.X;kY=s.Y;return null}  /* asleep: ignore every shape */
-    if(t<cool||used!==null)return null;
-    if(NEED[c]&&held>=GCFG.showMs){st.c=c;st.f=Math.min(1,held/GCFG[NEED[c]])}
-    function fire(a,cl){cool=t+(cl||GCFG.cool);used=c;prevK=null;awakeTo=t+GCFG.awakeMs;return a}
-    if(c==="ptR"&&held>=GCFG.pointMs)return fire("next",800);          /* 👉 */
-    if(c==="ptL"&&held>=GCFG.pointMs)return fire("prev",800);          /* 👈 */
-    if(c==="spread"&&held>=GCFG.calMs)return fire("cal",1200);         /* 🖐 */
-    if(c==="fist"&&held>=GCFG.fistMs)return fire(s.night?"nightoff":"nighton",1800);  /* ✊ */
-    if(c==="flat"&&held>=GCFG.holdMs)return fire("pause",1500);
-    if(c==="thumb"&&held>=GCFG.thumbMs)return fire("play",1500);
-    return null;
-  }
-  eng.state=st;return eng;
-}
-/* One MediaPipe result -> sample: knuckle position, hand length, Google's hand-shape name,
-   and our own count of raised fingers (thumb included), which works at any camera angle. */
-function handSample(lm,cat,score,vw,vh){
-  function P(i){return [(1-lm[i].x)*vw,(1-lm[i].y)*vh]}
-  function D(i,j){var a=P(i),b=P(j);return Math.hypot(a[0]-b[0],a[1]-b[1])}
-  var w=P(0),k=P(9),vx=k[0]-w[0],vy=k[1]-w[1],hl=Math.max(Math.hypot(vx,vy),1),ux=0,uy=0;
-  if(Math.abs(vx)>Math.abs(vy))ux=vx>0?1:-1;else uy=vy>=0?1:-1;
-  var g=(cat&&score>=GCFG.minScore)?cat:"None";
-  var fi=[[8,6],[12,10],[16,14],[20,18]].map(function(f){return D(0,f[0])>D(0,f[1])*1.12}),
-      th=D(4,5)>hl*.6&&D(4,9)>hl*.75,                  /* thumb tip well away from the index/middle knuckles */
-      n=fi.filter(Boolean).length+(th?1:0);
-  if(g==="Victory")n=2;
-  if(g==="Closed_Fist")n=0;
-  /* ✋ flat hand: all four fingers up and held together (fingertips about as close as the knuckles).
-     🖐 spread hand: fingertips much wider than the knuckles. */
-  var spread=D(8,20)/Math.max(D(5,17),1);
-  if(fi[0]&&fi[1]&&fi[2]&&fi[3]&&spread<GCFG.flat)n=6;
-  /* 👉 / 👈: index straight, middle/ring/little folded, index pointing sideways (within 40° of level) */
-  var pt=null,fold=D(0,12)<D(0,10)*1.02&&D(0,16)<D(0,14)*1.02&&D(0,20)<D(0,18)*1.05;
-  if(fi[0]&&fold){var a5=P(5),a8=P(8),ddx=a8[0]-a5[0],ddy=a8[1]-a5[1];
-    if(Math.abs(ddy)<Math.abs(ddx)*.84)pt=ddx>0?"R":"L"}
-  return {X:k[0],Y:k[1],x:k[0]/vw,y:k[1]/vh,ux:ux,uy:uy,hl:hl,g:g,n:n,pt:pt};
-}
-var ENG=GEngine();
-window.__handSample=handSample;window.__gestTest=function(seq){var E=GEngine(),out=[];seq.forEach(function(s){var r=E(s);if(r)out.push([Math.round(s.t),r])});return out};
-var HC={on:lsGet("clockHand")==="1",rec:null,stream:null,timer:0,vid:document.createElement("video"),starting:false};
-window.__HC=HC;HC.vid.setAttribute("playsinline","");HC.vid.muted=true;HC.vid.autoplay=true;
-function gfx(ic,txt){var e=$("#gfx");e.innerHTML='<span>'+ic+'</span>'+(txt?'<em>'+txt+'</em>':'');e.classList.add("on");clearTimeout(e._t);e._t=setTimeout(function(){e.classList.remove("on")},1500)}
-function needSp(){if(!connected()){gfx("\ud83c\udfb5","Spotify not connected");return false}return true}
-function vol(d){
-  if(!needSp())return;
-  if(SP.supVol===false){gfx("\ud83d\udd07","This device doesn't allow volume control");return}
-  var v=Math.max(0,Math.min(100,(SP.vol==null?50:SP.vol)+d));SP.vol=v;gfx(d>0?"\ud83d\udd0a":"\ud83d\udd09","Volume "+v+"%");
-  api("PUT","/me/player/volume?volume_percent="+v).then(function(r){if(r.ok)return;
-    return r.json().catch(function(){return {}}).then(function(j){var why=(j&&j.error&&j.error.reason)||"";
-      gfx("\ud83d\udd07",why==="VOLUME_CONTROL_DISALLOW"?"This device doesn't allow volume control":why==="PREMIUM_REQUIRED"?"Volume needs Spotify Premium":(r.status===404||why==="NO_ACTIVE_DEVICE")?"No active Spotify device":"Volume failed ("+r.status+")")})}).catch(function(){});
-}
-function doGesture(a){
-  var night=document.body.classList.contains("night");
-  if(a==="wake"){gfx("\ud83d\udc4b","Listening\u2026");return}
-  if(a==="next"){if(needSp()){gfx("\u23ed","Next");cmd("next")}}
-  else if(a==="prev"){if(needSp()){gfx("\u23ee","Previous");cmd("prev")}}
-  else if(a==="pause"){if(needSp()){gfx("\u23f8","Pause");if(SP.playing)cmd("pp")}}
-  else if(a==="play"){if(needSp()){gfx("\u25b6\ufe0f","Play");if(!SP.playing)cmd("pp")}}
-  else if(a==="nighton"){if(!night)$("#bNight").click();gfx("\ud83c\udf19","Night mode on")}
-  else if(a==="nightoff"){if(night)$("#bNight").click();gfx("\u2600\ufe0f","Night mode off")}
-  else if(a==="cal"){if(fc.hidden){openFull();gfx("\ud83d\udcc5","Calendar")}else{closeFull();gfx("\ud83d\udd52","Clock")}}
-}
-var MPV="1.4.0",MP_MODELS=["https://storage.googleapis.com/mediapipe-tasks/gesture_recognizer/gesture_recognizer.task",
-  "https://storage.googleapis.com/mediapipe-models/gesture_recognizer/gesture_recognizer/float16/1/gesture_recognizer.task"];
-function hcStop(){clearTimeout(HC.timer);$("#ghold").hidden=true;if(HC.stream){HC.stream.getTracks().forEach(function(t){t.stop()});HC.stream=null}$("#hdot").classList.remove("on")}
-function hcOff(msg){HC.on=false;document.body.classList.remove("handon");$("#gdbg").hidden=true;lsSet("clockHand","0");$("#bHand").classList.remove("on");hcStop();if(msg)toast(msg)}
-function hcStart(){
-  if(HC.starting||(HC.stream&&HC.rec))return;HC.starting=true;
-  if(!(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia)){HC.starting=false;hcOff("The camera can't be used here. Open the clock in a Safari tab.");return}
-  gfx("\ud83d\udcf7","Starting camera\u2026");
-  navigator.mediaDevices.getUserMedia({video:{facingMode:"user",width:{ideal:640},height:{ideal:480},frameRate:{ideal:15}},audio:false})
-  .then(function(st){HC.stream=st;HC.vid.srcObject=st;return HC.vid.play()})
-  .then(function(){if(HC.rec)return;return import("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@"+MPV+"/vision_bundle.mjs").then(function(V){
-      return V.FilesetResolver.forVisionTasks("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@"+MPV+"/wasm").then(function(fs){
-        function make(i,dl){return V.GestureRecognizer.createFromOptions(fs,{baseOptions:{modelAssetPath:MP_MODELS[i],delegate:dl},runningMode:"VIDEO",numHands:1,minHandDetectionConfidence:.6,minHandPresenceConfidence:.6,minTrackingConfidence:.5})}
-        return make(0,"GPU").catch(function(){return make(0,"CPU")}).catch(function(){return make(1,"CPU")}).then(function(r){HC.rec=r;
-          /* second "zoom" recognizer: looks at the middle of the picture at full detail, for a hand far from the iPad */
-          return make(0,"GPU").catch(function(){return make(0,"CPU")}).catch(function(){return make(1,"CPU")}).then(function(r2){HC.rec2=r2}).catch(function(){HC.rec2=null})})})})})
-  .then(function(){HC.starting=false;if(!HC.on){hcStop();return}gfx("\ud83d\udd90","Hand control on");loopHC()})
-  .catch(function(e){HC.starting=false;
-    hcOff(e&&e.name==="NotAllowedError"?"Camera not allowed. Allow the camera for this website in Safari, then turn Hand control on again.":"Hand control could not start: "+((e&&e.message)||e))});
-}
-function loopHC(){
-  clearTimeout(HC.timer);if(!HC.on||!HC.stream||!HC.rec)return;
-  var night=document.body.classList.contains("night"),t0=performance.now();
-  if(!document.hidden&&HC.vid.readyState>=2){try{
-    var now=t0,r=HC.rec.recognizeForVideo(HC.vid,now),smp={t:now,night:night,x:null};HC.lab="no hand";HC.mv=0;HC.zoom=false;
-    var vw=HC.vid.videoWidth||320,vh=HC.vid.videoHeight||240;
-    if(HC.rec2){try{
-      var Z=GCFG.zoom,sw=vw*Z.w,sh=vh*Z.h,sx=vw*Z.x-sw/2,sy=vh*Z.y-sh/2;
-      if(!HC.zc){HC.zc=document.createElement("canvas");HC.zx=HC.zc.getContext("2d")}
-      if(HC.zc.width!==Math.round(sw)){HC.zc.width=Math.round(sw);HC.zc.height=Math.round(sh)}
-      HC.zx.drawImage(HC.vid,sx,sy,sw,sh,0,0,HC.zc.width,HC.zc.height);
-      var r2=HC.rec2.recognizeForVideo(HC.zc,now);
-      if(r2&&r2.landmarks&&r2.landmarks.length){
-        var inside=r2.landmarks.every(function(L2){return L2.every(function(q){return q.x>.03&&q.x<.97&&q.y>.03&&q.y<.97})}),
-            nFull=(r&&r.landmarks)?r.landmarks.length:0;
-        /* use the zoomed view when it sees more hands, or the same hands fully inside it */
-        if(r2.landmarks.length>nFull||(r2.landmarks.length===nFull&&inside)){
-          r={landmarks:r2.landmarks.map(function(L2){return L2.map(function(q){return {x:(sx+q.x*sw)/vw,y:(sy+q.y*sh)/vh,z:q.z}})}),gestures:r2.gestures};HC.zoom=true}}
-    }catch(e){}}
-    if(r&&r.landmarks&&r.landmarks.length){var c=r.gestures&&r.gestures[0]&&r.gestures[0][0];
-      var hs=handSample(r.landmarks[0],c&&c.categoryName,c?c.score:0,vw,vh);hs.t=now;hs.night=night;smp=hs;
-
-      HC.lab=(hs.pt==="R"?"\ud83d\udc49 right":hs.pt==="L"?"\ud83d\udc48 left":hs.n===6?"\u270b flat":hs.n===5?"\ud83d\udd90 spread":hs.n+" fingers")+" \u00b7 "+hs.g+(c?" "+Math.round(c.score*100)+"%":"");HC.rot=hs.uy===1?"0\u00b0":hs.uy===-1?"180\u00b0":hs.ux===1?"90\u00b0":"270\u00b0"}
-    $("#hdot").classList.toggle("on",smp.x!=null);
-    var a=ENG(smp);if(a){doGesture(a);HC.last=a;HC.log=((HC.log||"")+" "+a).trim().split(" ").slice(-3).join(" ")}
-    var gs=ENG.state,gh=$("#ghold");
-    if(gs.c&&!a){var GI={ptR:["\ud83d\udc49","Next song"],ptL:["\ud83d\udc48","Previous song"],spread:["\ud83d\udd90","Calendar"],fist:["\u270a",night?"Night mode off":"Night mode on"],thumb:["\ud83d\udc4d","Play"],flat:["\u270b","Pause"]}[gs.c];
-      gh.hidden=false;gh.firstChild.textContent=GI[0];gh.lastChild.textContent=GI[1];gh.querySelector("b").style.width=Math.round(gs.f*100)+"%"}
-    else if(gs.awake>0&&a!=="wake"){gh.hidden=false;gh.firstChild.textContent="\ud83d\udc4b";gh.lastChild.textContent="Listening";gh.querySelector("b").style.width=Math.round(gs.awake*100)+"%"}
-    else gh.hidden=true;
-    var dt=performance.now()-t0;HC.ms=HC.ms?HC.ms*.85+dt*.15:dt;HC.n=(HC.n||0)+1;
-    if(now-(HC.fpsT||0)>1000){HC.fps=HC.n*1000/(now-(HC.fpsT||now-1000));HC.n=0;HC.fpsT=now}
-    if(HC.dbg){var d=$("#gdbg");d.textContent=(smp.x!=null?"\ud83d\udd90 ":"")+HC.lab+" \u00b7 cam "+(HC.vid.videoWidth||0)+"\u00d7"+(HC.vid.videoHeight||0)+(smp.x!=null?" "+HC.rot+(HC.zoom?" \u00b7 zoom 2\u00d7":""):"")+" \u00b7 "+(HC.fps||0).toFixed(0)+" checks/s \u00b7 "+(HC.ms||0).toFixed(0)+" ms"+(HC.log?" \u00b7 last: "+HC.log:"")}
-  }catch(e){}}
-  var target=66,spent=performance.now()-t0;
-  HC.timer=setTimeout(loopHC,Math.max(5,target-spent));
-}
-$("#bHand").addEventListener("click",function(){HC.on=!HC.on;document.body.classList.toggle("handon",HC.on);$("#gdbg").hidden=!(HC.on&&HC.dbg);lsSet("clockHand",HC.on?"1":"0");this.classList.toggle("on",HC.on);HC.on?hcStart():(hcStop(),gfx("\ud83d\udd90","Hand control off"))});
-document.addEventListener("visibilitychange",function(){if(document.hidden||!HC.on)return;
-  if(!HC.stream||HC.stream.getVideoTracks().every(function(t){return t.readyState==="ended"})){HC.stream=null;hcStart()}else loopHC()});
-HC.dbg=lsGet("gestDbg")!=="0";
-$("#bGdbg").classList.toggle("on",HC.dbg);
-$("#bGdbg").addEventListener("click",function(){HC.dbg=!HC.dbg;lsSet("gestDbg",HC.dbg?"1":"0");this.classList.toggle("on",HC.dbg);$("#gdbg").hidden=!(HC.on&&HC.dbg)});
-if(HC.on){$("#bHand").classList.add("on");document.body.classList.add("handon");$("#gdbg").hidden=!HC.dbg;hcStart()}
 
 $("#bCal").addEventListener("click",function(){openFull()});
 
@@ -1909,7 +1727,7 @@ var last=0,t0=performance.now(),RW=0,RH=0,RP=0;
 function frame(now){
   requestAnimationFrame(frame);
   if(document.hidden)return;
-  var night=document.body.classList.contains("night"),fps=night?8:(lite?20:30);if(document.body.classList.contains("handon"))fps=Math.min(fps,12);
+  var night=document.body.classList.contains("night"),fps=night?8:(lite?20:30);
   if(now-last<1000/fps-2)return;last=now;
   var vis=spots.filter(function(el){var r=el.getBoundingClientRect();el._w=r.width;el._h=r.height;return r.width>4&&r.height>4});
   if(!vis.length)return;
