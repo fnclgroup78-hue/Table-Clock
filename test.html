@@ -900,9 +900,8 @@ function drawCal(force){
 document.addEventListener("click",function(e){
   var b=e.target.closest("[data-cm]");
   if(b){calOff+=+b.getAttribute("data-cm");calNote="";drawCal(true);clearTimeout(calBack);calBack=setTimeout(function(){calOff=0;drawCal(true)},30000);return}
-  var d=e.target.closest(".cal .d");
-  if(d){var k=d.getAttribute("data-k"),n=evName(k),p=k.split("-");calNote=(+p[2])+" "+MON[+p[1]-1].slice(0,3)+": "+(n||"No holiday");drawCal(true);
-    clearTimeout(calNoteT);calNoteT=setTimeout(function(){calNote="";drawCal(true)},8000)}
+  /* tap anywhere else on the small calendar: open the full-screen month calendar */
+  if(e.target.closest(".fd .cal")&&typeof openFull==="function"){openFull(calOff)}
 });
 drawCal(true);setInterval(drawCal,30000);
 
@@ -959,63 +958,63 @@ function openFull(){var sec=$(".fd.show"),ac=sec?getComputedStyle(sec).getProper
   fOff=calOff;fc.hidden=false;document.body.classList.add("fcopen");drawFull();armFull();clearInterval(fNowT);fNowT=setInterval(fNow,5000)}
 function closeFull(){fc.hidden=true;document.body.classList.remove("fcopen");clearTimeout(fT);clearInterval(fNowT)}
 fc.addEventListener("click",function(e){armFull();var b=e.target.closest("[data-fm]");if(b){fOff+=+b.getAttribute("data-fm");drawFull();return}if(e.target.closest("[data-fx]"))closeFull()});
-document.addEventListener("click",function(e){if(e.target.closest(".cal .ch b"))openFull()});
+
 
 /* ===== Hand control with the front camera =====
    Google MediaPipe Gesture Recognizer (tasks-vision 1.4.0) runs on the iPad; no video leaves the device.
    Directions are from the user's point of view (the camera image is mirrored back). */
-var GCFG={swipe:1.4,swipeP:1.15,win:900,gap:350,still:.35,holdMs:1100,pairMs:1600,cool:1200,back:2400,minScore:.35,zoom:{x:.5,y:.5,w:.5,h:.5}};
-/* Movement is measured in "hand lengths" (wrist to knuckle), so it works at any distance from the iPad,
-   and in the hand's own up/down/left/right, so a sideways or upside-down camera picture still works. */
+var GCFG={fingerMs:400,flat:1.35,twoMs:500,still:.35,holdMs:1100,pairMs:1600,cool:1500,gap:350,minScore:.35,zoom:{x:.5,y:.5,w:.5,h:.5}};
+/* Finger gestures (hold the hand shape still for about 0.4 s):
+   ✌️ 2 fingers = next song · 3 fingers = previous song · 4 fingers spread (thumb folded) = open / close full-screen calendar
+   👍 = play · ✋ fingers together held still ~1 s = pause · 👐 two open hands ~0.5 s = night mode on / off.
+   A finger gesture fires once; change the hand shape (or drop the hand) before it can fire again. */
 function GEngine(){
-  var OPP={next:"prev",prev:"next",volup:"voldown",voldown:"volup",calopen:"calclose",calclose:"calopen"},lastMv="",lastMvT=-1e9;
-  var H=[],cool=0,palmT0=0,pX=0,pY=0,lastOpen=-1e9,lastFist=-1e9,lastSeen=-1e9,thumbN=0,fistN=0,openN=0;
+  var cool=0,palmT0=0,pX=0,pY=0,lastOpen=-1e9,lastFist=-1e9,lastSeen=-1e9,thumbN=0,fistN=0,openN=0,
+      curN=-1,curT0=0,used=null,twoT0=0,twoUsed=false;
   return function(s){
     var t=s.t;
-    if(s.x==null){if(t-lastSeen>GCFG.gap){H=[];palmT0=0;thumbN=fistN=openN=0}return null}
+    function reset(){palmT0=0;thumbN=fistN=openN=0;curN=-1}
+    if(s.x==null){if(t-lastSeen>GCFG.gap){reset();used=null;twoT0=0;twoUsed=false}return null}
     lastSeen=t;
-    if(t<cool){H=[];palmT0=0;thumbN=fistN=openN=0;if(s.g==="Open_Palm")lastOpen=t;if(s.g==="Closed_Fist")lastFist=t;return null}
-    function fire(a,c){cool=t+(c||GCFG.cool);H=[];palmT0=0;thumbN=fistN=openN=0;lastOpen=lastFist=-1e9;return a}
-    H.push(s);while(H.length&&t-H[0].t>GCFG.win)H.shift();
-    var i=0;while(i<H.length-1&&H[i].g!=="Open_Palm"&&H[i].g!=="Open_Side"&&H[i].g!=="Pointing_Up")i++;
-    var a=H[i];
-    if(a&&i<H.length-1&&(a.g==="Open_Palm"||a.g==="Open_Side"||a.g==="Pointing_Up")&&H.length-i>=3){
-      var dX=s.X-a.X,dY=s.Y-a.Y,ux=a.ux,uy=a.uy,hl=Math.max(a.hl,1);
-      var rx=dX*uy-dY*ux,ry=dX*ux+dY*uy,dist=Math.hypot(rx,ry)/hl;   /* rx = to your right, ry = up */
-      HC.mv=dist;
-      if(dist>(a.g==="Pointing_Up"?GCFG.swipeP:GCFG.swipe)){var ang=Math.atan2(ry,rx)*180/Math.PI,r=null;
-        if(a.g!=="Pointing_Up"){                     /* open hand (facing or sideways): sideways sweep = songs */
-          if(Math.abs(ang)<=60)r="next";else if(Math.abs(ang)>=120)r="prev";}
-        else{                                        /* one finger: volume and calendar */
-          if(ang>=65&&ang<=115)r="volup";else if(ang<=-65&&ang>=-115)r="voldown";
-          else if(ang>115&&ang<=165)r="calopen";else if(ang<-15&&ang>-65)r="calclose";}
-        /* bringing the hand back after a move is not the opposite gesture */
-        if(r&&OPP[r]===lastMv&&t-lastMvT<GCFG.back){H=[];r=null}
-        if(r){lastMv=r;lastMvT=t;return fire(r)}}}
+    /* 👐 two open hands held ~0.5 s = night mode on / off (fires once until the hands drop) */
+    if(s.hands>=2){
+      if(!s.two){twoT0=0;twoUsed=false;return null}
+      if(!twoT0)twoT0=t;
+      if(!twoUsed&&t>=cool&&t-twoT0>=GCFG.twoMs){twoUsed=true;cool=t+1500;reset();return "night"}
+      return null}
+    twoT0=0;twoUsed=false;
+    if(used!==null&&s.n!==used)used=null;               /* hand shape changed: ready again */
+    if(s.n!==curN){curN=s.n;curT0=t}
+    if(t<cool){palmT0=0;thumbN=fistN=openN=0;if(s.g==="Open_Palm")lastOpen=t;if(s.g==="Closed_Fist")lastFist=t;return null}
+    function fire(a,c){cool=t+(c||GCFG.cool);reset();lastOpen=lastFist=-1e9;return a}
+    if(used===null&&t-curT0>=GCFG.fingerMs){
+      var act=s.n===2?"next":s.n===3?"prev":s.n===4?"cal":null;
+      if(act){used=s.n;return fire(act,800)}}
     if(s.g==="Thumb_Up"){if(++thumbN>=2)return fire("play",1500)}else thumbN=0;
-    if(s.g==="Closed_Fist"){fistN++;if(fistN>=2&&!s.night&&t-lastOpen<GCFG.pairMs)return fire("nighton",1800);lastFist=t}else fistN=0;
-    if(s.g==="Open_Palm"){openN++;if(openN>=2&&s.night&&t-lastFist<GCFG.pairMs)return fire("nightoff",1800);
+    if(s.n===6){                                         /* ✋ held still = pause */
       if(!palmT0||Math.hypot(s.X-pX,s.Y-pY)>GCFG.still*s.hl){palmT0=t;pX=s.X;pY=s.Y}
-      else if(t-palmT0>=GCFG.holdMs)return fire("pause",1500);
-      lastOpen=t}else{openN=0;palmT0=0}
+      else if(t-palmT0>=GCFG.holdMs)return fire("pause",1500)}else palmT0=0;
     return null;
   };
 }
-/* Turn one MediaPipe result into a sample: knuckle position in camera pixels (mirrored, y up),
-   the hand's own "up" rounded to the nearest quarter turn, hand length, and the hand shape. */
+/* One MediaPipe result -> sample: knuckle position, hand length, Google's hand-shape name,
+   and our own count of raised fingers (thumb included), which works at any camera angle. */
 function handSample(lm,cat,score,vw,vh){
   function P(i){return [(1-lm[i].x)*vw,(1-lm[i].y)*vh]}
   function D(i,j){var a=P(i),b=P(j);return Math.hypot(a[0]-b[0],a[1]-b[1])}
-  var w=P(0),k=P(9),vx=k[0]-w[0],vy=k[1]-w[1],hl=Math.hypot(vx,vy),ux=0,uy=0;
+  var w=P(0),k=P(9),vx=k[0]-w[0],vy=k[1]-w[1],hl=Math.max(Math.hypot(vx,vy),1),ux=0,uy=0;
   if(Math.abs(vx)>Math.abs(vy))ux=vx>0?1:-1;else uy=vy>=0?1:-1;
   var g=(cat&&score>=GCFG.minScore)?cat:"None";
-  /* one finger up, at any camera angle: index straight, middle/ring/little folded */
-  var idx=D(0,8)>D(0,6)*1.12,fold=D(0,12)<D(0,10)*1.02&&D(0,16)<D(0,14)*1.02&&D(0,20)<D(0,18)*1.05;
-  if(g!=="Pointing_Up"&&g!=="Open_Palm"&&idx&&fold)g="Pointing_Up";
-  /* open hand turned sideways (edge of the hand to the camera): all four fingers straight */
-  var allx=idx&&D(0,12)>D(0,10)*1.12&&D(0,16)>D(0,14)*1.1&&D(0,20)>D(0,18)*1.08;
-  if((g==="None"||g==="ILoveYou"||g==="Victory")&&allx)g="Open_Side";
-  return {X:k[0],Y:k[1],x:k[0]/vw,y:k[1]/vh,ux:ux,uy:uy,hl:hl,g:g};
+  var fi=[[8,6],[12,10],[16,14],[20,18]].map(function(f){return D(0,f[0])>D(0,f[1])*1.12}),
+      th=D(4,5)>hl*.6&&D(4,9)>hl*.75,                  /* thumb tip well away from the index/middle knuckles */
+      n=fi.filter(Boolean).length+(th?1:0);
+  if(g==="Victory")n=2;
+  if(g==="Closed_Fist")n=0;
+  /* ✋ flat hand: all four fingers up and held together (fingertips about as close as the knuckles).
+     🖐 spread hand: fingertips much wider than the knuckles. */
+  var spread=D(8,20)/Math.max(D(5,17),1);
+  if(fi[0]&&fi[1]&&fi[2]&&fi[3]&&spread<GCFG.flat)n=6;
+  return {X:k[0],Y:k[1],x:k[0]/vw,y:k[1]/vh,ux:ux,uy:uy,hl:hl,g:g,n:n};
 }
 var ENG=GEngine();
 window.__handSample=handSample;window.__gestTest=function(seq){var E=GEngine(),out=[];seq.forEach(function(s){var r=E(s);if(r)out.push([Math.round(s.t),r])});return out};
@@ -1037,11 +1036,8 @@ function doGesture(a){
   else if(a==="prev"){if(needSp()){gfx("\u23ee","Previous");cmd("prev")}}
   else if(a==="pause"){if(needSp()){gfx("\u23f8","Pause");if(SP.playing)cmd("pp")}}
   else if(a==="play"){if(needSp()){gfx("\u25b6\ufe0f","Play");if(!SP.playing)cmd("pp")}}
-  else if(a==="volup")vol(10);else if(a==="voldown")vol(-10);
-  else if(a==="nighton"){if(!night)$("#bNight").click();gfx("\ud83c\udf19","Night mode on")}
-  else if(a==="nightoff"){if(night)$("#bNight").click();gfx("\u2600\ufe0f","Night mode off")}
-  else if(a==="calopen"){if(fc.hidden)openFull();gfx("\ud83d\udcc5","Calendar")}
-  else if(a==="calclose"){if(!fc.hidden)closeFull();gfx("\ud83d\udd52","Clock")}
+  else if(a==="night"){$("#bNight").click();gfx(night?"\u2600\ufe0f":"\ud83c\udf19",night?"Night mode off":"Night mode on")}
+  else if(a==="cal"){if(fc.hidden){openFull();gfx("\ud83d\udcc5","Calendar")}else{closeFull();gfx("\ud83d\udd52","Clock")}}
 }
 var MPV="1.4.0",MP_MODELS=["https://storage.googleapis.com/mediapipe-tasks/gesture_recognizer/gesture_recognizer.task",
   "https://storage.googleapis.com/mediapipe-models/gesture_recognizer/gesture_recognizer/float16/1/gesture_recognizer.task"];
@@ -1055,7 +1051,7 @@ function hcStart(){
   .then(function(st){HC.stream=st;HC.vid.srcObject=st;return HC.vid.play()})
   .then(function(){if(HC.rec)return;return import("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@"+MPV+"/vision_bundle.mjs").then(function(V){
       return V.FilesetResolver.forVisionTasks("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@"+MPV+"/wasm").then(function(fs){
-        function make(i,dl){return V.GestureRecognizer.createFromOptions(fs,{baseOptions:{modelAssetPath:MP_MODELS[i],delegate:dl},runningMode:"VIDEO",numHands:1,minHandDetectionConfidence:.35,minHandPresenceConfidence:.35,minTrackingConfidence:.35})}
+        function make(i,dl){return V.GestureRecognizer.createFromOptions(fs,{baseOptions:{modelAssetPath:MP_MODELS[i],delegate:dl},runningMode:"VIDEO",numHands:2,minHandDetectionConfidence:.35,minHandPresenceConfidence:.35,minTrackingConfidence:.35})}
         return make(0,"GPU").catch(function(){return make(0,"CPU")}).catch(function(){return make(1,"CPU")}).then(function(r){HC.rec=r;
           /* second "zoom" recognizer: looks at the middle of the picture at full detail, for a hand far from the iPad */
           return make(0,"GPU").catch(function(){return make(0,"CPU")}).catch(function(){return make(1,"CPU")}).then(function(r2){HC.rec2=r2}).catch(function(){HC.rec2=null})})})})})
@@ -1075,19 +1071,24 @@ function loopHC(){
       if(HC.zc.width!==Math.round(sw)){HC.zc.width=Math.round(sw);HC.zc.height=Math.round(sh)}
       HC.zx.drawImage(HC.vid,sx,sy,sw,sh,0,0,HC.zc.width,HC.zc.height);
       var r2=HC.rec2.recognizeForVideo(HC.zc,now);
-      if(r2&&r2.landmarks&&r2.landmarks.length){var L2=r2.landmarks[0],inside=L2.every(function(q){return q.x>.03&&q.x<.97&&q.y>.03&&q.y<.97});
-        /* use the zoomed view when the whole hand is inside it, or when the full view found no hand */
-        if(inside||!(r&&r.landmarks&&r.landmarks.length)){
-          r={landmarks:[L2.map(function(q){return {x:(sx+q.x*sw)/vw,y:(sy+q.y*sh)/vh,z:q.z}})],gestures:r2.gestures};HC.zoom=true}}
+      if(r2&&r2.landmarks&&r2.landmarks.length){
+        var inside=r2.landmarks.every(function(L2){return L2.every(function(q){return q.x>.03&&q.x<.97&&q.y>.03&&q.y<.97})}),
+            nFull=(r&&r.landmarks)?r.landmarks.length:0;
+        /* use the zoomed view when it sees more hands, or the same hands fully inside it */
+        if(r2.landmarks.length>nFull||(r2.landmarks.length===nFull&&inside)){
+          r={landmarks:r2.landmarks.map(function(L2){return L2.map(function(q){return {x:(sx+q.x*sw)/vw,y:(sy+q.y*sh)/vh,z:q.z}})}),gestures:r2.gestures};HC.zoom=true}}
     }catch(e){}}
     if(r&&r.landmarks&&r.landmarks.length){var c=r.gestures&&r.gestures[0]&&r.gestures[0][0];
       var hs=handSample(r.landmarks[0],c&&c.categoryName,c?c.score:0,vw,vh);hs.t=now;hs.night=night;smp=hs;
-      HC.lab=hs.g+(c?" "+Math.round(c.score*100)+"%":"");HC.rot=hs.uy===1?"0\u00b0":hs.uy===-1?"180\u00b0":hs.ux===1?"90\u00b0":"270\u00b0"}
+      hs.hands=r.landmarks.length;hs.two=false;
+      if(hs.hands>=2){var c2=r.gestures&&r.gestures[1]&&r.gestures[1][0],h2=handSample(r.landmarks[1],c2&&c2.categoryName,c2?c2.score:0,vw,vh);
+        hs.two=hs.n>=5&&h2.n>=5}                         /* 👐 both hands open (spread or together) */
+      HC.lab=(hs.hands>=2?(hs.two?"\ud83d\udc50 two open hands \u00b7 ":"2 hands \u00b7 "):"")+(hs.n===6?"\u270b flat":hs.n===5?"\ud83d\udd90 spread":hs.n+" fingers")+" \u00b7 "+hs.g+(c?" "+Math.round(c.score*100)+"%":"");HC.rot=hs.uy===1?"0\u00b0":hs.uy===-1?"180\u00b0":hs.ux===1?"90\u00b0":"270\u00b0"}
     $("#hdot").classList.toggle("on",smp.x!=null);
     var a=ENG(smp);if(a){doGesture(a);HC.last=a}
     var dt=performance.now()-t0;HC.ms=HC.ms?HC.ms*.85+dt*.15:dt;HC.n=(HC.n||0)+1;
     if(now-(HC.fpsT||0)>1000){HC.fps=HC.n*1000/(now-(HC.fpsT||now-1000));HC.n=0;HC.fpsT=now}
-    if(HC.dbg){var d=$("#gdbg");d.textContent=(smp.x!=null?"\ud83d\udd90 ":"")+HC.lab+" \u00b7 move "+(HC.mv||0).toFixed(1)+" \u00b7 cam "+(HC.vid.videoWidth||0)+"\u00d7"+(HC.vid.videoHeight||0)+(smp.x!=null?" "+HC.rot+(HC.zoom?" \u00b7 zoom 2\u00d7":""):"")+" \u00b7 "+(HC.fps||0).toFixed(0)+" checks/s \u00b7 "+(HC.ms||0).toFixed(0)+" ms"+(HC.last?" \u00b7 last: "+HC.last:"")}
+    if(HC.dbg){var d=$("#gdbg");d.textContent=(smp.x!=null?"\ud83d\udd90 ":"")+HC.lab+" \u00b7 cam "+(HC.vid.videoWidth||0)+"\u00d7"+(HC.vid.videoHeight||0)+(smp.x!=null?" "+HC.rot+(HC.zoom?" \u00b7 zoom 2\u00d7":""):"")+" \u00b7 "+(HC.fps||0).toFixed(0)+" checks/s \u00b7 "+(HC.ms||0).toFixed(0)+" ms"+(HC.last?" \u00b7 last: "+HC.last:"")}
   }catch(e){}}
   var target=night?160:66,spent=performance.now()-t0;
   HC.timer=setTimeout(loopHC,Math.max(5,target-spent));
