@@ -1861,20 +1861,56 @@ function xTwinkle(o,t){
 /* 1 · Light-string tree: a cone made only of glowing fairy lights */
 function buildXLight(){
   var S=new T3.Scene(),G=new T3.Group();S.add(G);var r=rng(91),arr=[],base=[];
+  var STY="A";   /* green tree, gold garland, red + gold baubles */
   var H=2.55,R=1.12,y0=.18,strands=8,perStrand=lite?52:80,wire=new T3.LineBasicMaterial({color:0x6a5230,transparent:true,opacity:.25});
-  var warm=[new T3.Color("#fff1cf"),new T3.Color("#ffe0a0"),new T3.Color("#ffd27a")],accent=[new T3.Color("#ff4a5a"),new T3.Color("#5aa8ff"),new T3.Color("#ffb347")];
+  var warm=[new T3.Color("#fff1cf"),new T3.Color("#ffe0a0"),new T3.Color("#ffd27a")];
+  var green=[new T3.Color("#1fd65a"),new T3.Color("#0fb848"),new T3.Color("#7dffa8")];
+  var retro=[[],[],[],[]];   /* C: red, gold, green, blue groups */
   for(var s=0;s<strands;s++){var wp=[];
-    for(var k=0;k<perStrand;k++){var u=k/(perStrand-1),y=y0+H*(1-u)*0+H*u,rr=R*(1-u)*(.96+.06*r()),th=s/strands*6.283+u*6.283*2.2;
+    for(var k=0;k<perStrand;k++){var u=k/(perStrand-1),rr=R*(1-u)*(.96+.06*r()),th=s/strands*6.283+u*6.283*2.2;
       var p=new T3.Vector3(rr*Math.cos(th),y0+H*u,rr*Math.sin(th));wp.push(p);
-      var c=(k+s)%9===0?accent[(k+s)%3]:warm[(k*7+s)%3];arr.push({p:p,c:c});base.push({c:c,sp:1+r()*2.4,ph:r()*6.28,u:u})}
+      var c;
+      if(STY==="A")c=green[(k*7+s)%5===0?2:(k+s)%2];
+      else if(STY==="C"){var q=(k+s*2)%5;if(q<4){retro[q].push(p);continue}c=warm[(k*7+s)%3]}
+      else c=warm[(k*7+s)%3];
+      arr.push({p:p,c:c});base.push({c:c,sp:1+r()*2.4,ph:r()*6.28,u:u})}
     G.add(new T3.Line(new T3.BufferGeometry().setFromPoints(wp),wire))}
-  /* inner faint glow column */
-  var col=new T3.Sprite(new T3.SpriteMaterial({map:GLOW,color:0xffb860,blending:T3.AdditiveBlending,transparent:true,opacity:.18,depthWrite:false,toneMapped:false}));col.position.set(0,1.1,0);col.scale.set(2.2,3,1);S.add(col);
+  var col=new T3.Sprite(new T3.SpriteMaterial({map:GLOW,color:STY==="A"?0x60ff90:0xffb860,blending:T3.AdditiveBlending,transparent:true,opacity:STY==="A"?.1:.18,depthWrite:false,toneMapped:false}));col.position.set(0,1.1,0);col.scale.set(2.2,3,1);S.add(col);
   var pts=xPoints(arr,.5);G.add(pts);var pts2=xPoints(arr,.15);G.add(pts2);
+  /* solid coloured bulbs: a deep colour dot with a glow of the same colour */
+  function solid(list,dot,glow,dz,hz){var pos=new Float32Array(list.length*3);list.forEach(function(q,i){pos[i*3]=q.x;pos[i*3+1]=q.y;pos[i*3+2]=q.z});
+    var g=new T3.BufferGeometry();g.setAttribute("position",new T3.BufferAttribute(pos,3));
+    var h=new T3.Points(g,new T3.PointsMaterial({size:hz||.46,map:GLOW,color:glow,transparent:true,opacity:.7,depthWrite:false,blending:T3.AdditiveBlending,sizeAttenuation:true,toneMapped:false}));
+    var d=new T3.Points(g,new T3.PointsMaterial({size:dz||.2,map:SHARP,color:dot,transparent:true,opacity:1,depthWrite:false,blending:T3.NormalBlending,sizeAttenuation:true,toneMapped:false}));
+    h.renderOrder=4;d.renderOrder=5;G.add(h);G.add(d);return {h:h,c:d}}
+  function lvl(o,e,lo,hg){o.c.material.opacity=lo+(1-lo)*e;o.h.material.opacity=(hg||.75)*e}
+  function sm2(w){var x=Math.max(0,Math.min(1,(w+.25)/.5));return x*x*(3-2*x)}
+  var orn=[],garl=null,gb=[],anim=function(){};
+  if(STY==="A"||STY==="B"){
+    /* ornaments on the tree */
+    var oA=[],oB=[],N=lite?34:50;
+    for(var i=0;i<N;i++){var u=.06+.84*(1-Math.sqrt(1-r())),th=r()*6.283,rr=R*(1-u)*1.04;(i%2?oB:oA).push(new T3.Vector3(rr*Math.cos(th),y0+H*u,rr*Math.sin(th)))}
+    var O1=STY==="A"?solid(oA,0xd0001a,0xff1428,.34,.7):solid(oA,0x00b434,0x18e050,.34,.7);
+    var O2=solid(oB,0xffb000,0xffc840,.34,.7);
+    /* garland / ribbon spiral with lights running upwards */
+    var gl=[],gc=[],NG=lite?120:180;
+    for(var j=0;j<NG;j++){var v=j/(NG-1),u2=.02+.93*v,th2=v*6.283*3.2+.6,rr2=R*(1-u2)*1.07;
+      gl.push({p:new T3.Vector3(rr2*Math.cos(th2),y0+H*u2,rr2*Math.sin(th2)),c:STY==="A"?warm[j%3]:new T3.Color(j%3?"#ff1830":"#ff4a5a")});gb.push(v)}
+    garl={h:xPoints(gl,.42),c:xPoints(gl,.13),col:gl.map(function(x){return x.c})};G.add(garl.h);G.add(garl.c);
+    anim=function(t){
+      if(reduce){lvl(O1,1,.1);lvl(O2,1,.1)}else{lvl(O1,sm2(Math.sin(t*2.2)),.12);lvl(O2,sm2(Math.sin(t*2.2+Math.PI)),.12)}
+      var ca=garl.c.geometry.attributes.color;
+      for(var i=0;i<gb.length;i++){var k=reduce?.8:.22+1.05*Math.pow(Math.max(0,Math.cos(((gb[i]*7-t*.55)%1)*6.283)),3),cc=garl.col[i];
+        ca.array[i*3]=cc.r*k;ca.array[i*3+1]=cc.g*k;ca.array[i*3+2]=cc.b*k}
+      ca.needsUpdate=true;garl.h.geometry.attributes.color.array.set(ca.array);garl.h.geometry.attributes.color.needsUpdate=true};
+  }else if(STY==="C"){
+    var RC=[solid(retro[0],0xd0001a,0xff1428),solid(retro[1],0xffb000,0xffc840),solid(retro[2],0x00b434,0x18e050),solid(retro[3],0x1a5cff,0x3d7bff)];
+    anim=function(t){RC.forEach(function(o,i){lvl(o,reduce?1:sm2(Math.sin(t*2.4-i*1.5708)),.1)})};
+  }
   var st=xStar(S,y0+H+.12,0xffe08a,0xffd27a);
-  var pool=xPool(S,0xffc070,3.4,.55);
+  var pool=xPool(S,STY==="A"?0x9fe0a0:0xffc070,3.4,.55);
   S.add(new T3.HemisphereLight(0xffe8c8,0x100806,.35));var pl=new T3.PointLight(0xffc27a,1.2,4,2);pl.position.set(0,1.2,.9);S.add(pl);
-  return {S:S,G:G,kind:"xlight",pts2:pts2,pts:pts,base:base,st:st,chase:true,anim:xTwinkle,extra:function(t){pool.material.opacity=.45+.1*Math.sin(t*1.3)}};
+  return {S:S,G:G,kind:"xlight",pts2:pts2,pts:pts,base:base,st:st,chase:false,anim:xTwinkle,extra:function(t){pool.material.opacity=.45+.1*Math.sin(t*1.3);anim(t)}};
 }
 
 
