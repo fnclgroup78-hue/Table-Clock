@@ -130,7 +130,7 @@ var $=function(s){return document.querySelector(s)},st=$("#stage"),cur="meadow";
 function fit(){var k=Math.min(innerWidth/1180,innerHeight/820);if(innerWidth>innerHeight&&Math.abs(innerWidth/innerHeight-1180/820)<.12)k=Math.max(innerWidth/1180,innerHeight/820);st.style.transform="scale("+k+") translate(-50%,-50%)"}fit();addEventListener("resize",fit);
 /* flip clock */
 var K=[].slice.call(document.querySelectorAll("[data-k]")),V=["","","",""];
-var fkS=2,fkFaces={},fkCol={},fkTmp=document.createElement("canvas"),fkT=fkTmp.getContext("2d"),fkH=101,fkY=102,fkP=1800,fkOn=false;fkTmp.width=170*fkS;fkTmp.height=204*fkS;
+var fkD=880,fkB=[24,11],fkS=2,fkFaces={},fkCol={},fkTmp=document.createElement("canvas"),fkT=fkTmp.getContext("2d"),fkH=101,fkY=102,fkP=1800,fkOn=false;fkTmp.width=170*fkS;fkTmp.height=204*fkS;
 K.forEach(function(k){k.insertAdjacentHTML("beforeend",'<div class="sh"></div><div class="h t bk"><span></span></div><div class="h b bk"><span></span></div><canvas width="'+170*fkS+'" height="'+204*fkS+'"></canvas>');k._s=[].slice.call(k.querySelectorAll(".h span"));k._c=k.querySelector("canvas").getContext("2d");k._f=null;k._v=""});
 function fkRound(c,x,y,w,h,a,b){c.moveTo(x+a,y);c.lineTo(x+w-a,y);c.arcTo(x+w,y,x+w,y+a,a);c.lineTo(x+w,y+h-b);c.arcTo(x+w,y+h,x+w-b,y+h,b);c.lineTo(x+b,y+h);c.arcTo(x,y+h,x,y+h-b,b);c.lineTo(x,y+a);c.arcTo(x,y,x+a,y,a);c.closePath()}
 /* one half of a card (top or bottom) with its half of the number, painted once per picture and number */
@@ -152,14 +152,14 @@ function fkFlap(c,img,top,deg,dark){var r=deg*Math.PI/180,sn=Math.sin(r),cs=Math
  c.drawImage(fkTmp,0,0)}
 function fkShade(c,y,h,a,b){if(a<=0&&b<=0)return;var g=c.createLinearGradient(0,y,0,y+h);g.addColorStop(0,"rgba(0,0,0,"+a+")");g.addColorStop(1,"rgba(0,0,0,"+b+")");c.globalCompositeOperation="source-atop";c.fillStyle=g;c.fillRect(0,y,170*fkS,h);c.globalCompositeOperation="source-over"}
 /* t: 0 to 1 through a flip from number o to number v */
-function fkCard(k,o,v,t){var c=k._c,x=12*fkS,y2=103*fkS,H=fkH*fkS,A=.46,B=.84;c.clearRect(0,0,170*fkS,204*fkS);if(v===""||v===" ")return;
+function fkCard(k,o,v,t){var c=k._c,x=12*fkS,y2=103*fkS,H=fkH*fkS,A=.35,B=.63,C=.86;c.clearRect(0,0,170*fkS,204*fkS);if(v===""||v===" ")return;
  if(t<=0&&o!==""&&o!==" "){v=o;t=1}
  if(t>=1||o===v||o===""||o===" "){c.drawImage(fkFace(v,1),x,0);c.drawImage(fkFace(v,0),x,y2);return}
- c.drawImage(fkFace(v,1),x,0);c.drawImage(fkFace(o,0),x,y2);
+ c.drawImage(fkFace(v,1),x,0);c.drawImage(fkFace(t<B?o:v,0),x,y2); /* once it has landed only the new number is underneath, so a bounce can never show the old one */
  if(t<A){var f=t/A;f=f*f*(.55+.45*f);fkShade(c,0,H,.12*(1-f),.40*(1-f));fkShade(c,y2,H*.6,.34*f,0);fkFlap(c,fkFace(o,1),1,90*f,.42*f)}
- else{var e=t<B?1-(t-A)/(B-A):0,a=t<B?90*(1-Math.pow(1-e,1.7)):t<.92?5*Math.sin((t-B)/.08*Math.PI/2):5*Math.cos((t-.92)/.08*Math.PI/2);fkShade(c,y2,H*.6,.34,0);fkFlap(c,fkFace(v,0),0,a,.42*Math.min(1,a/90))}}
+ else{var e=t<B?1-(t-A)/(B-A):0,a=t<B?90*(1-Math.pow(1-e,1.7)):t<C?fkB[0]*Math.sin((t-B)/(C-B)*Math.PI):fkB[1]*Math.sin((t-C)/(1-C)*Math.PI),l=t<B?0:a/fkB[0];if(t<B)fkShade(c,y2,H*.6,.34,0);else fkShade(c,y2,H,.2*l,.62*l);fkFlap(c,fkFace(v,0),0,a,t<B?.42*Math.min(1,a/90):.2*l)}}
 function fkRest(k,v){k._f=null;k._v=v;for(var j=0;j<2;j++)if(k._s[j].textContent!==v)k._s[j].textContent=v;if(!night)fkCard(k,v,v,1)}
-function fkRun(){var n=performance.now(),on=false;K.forEach(function(k){var f=k._f;if(!f)return;var t=(n-f.t)/680;if(t>=1||night)fkRest(k,f.v);else{on=true;try{fkCard(k,f.o,f.v,Math.max(0,t))}catch(e){fkRest(k,f.v)}}});fkOn=on;if(on)requestAnimationFrame(fkRun)}
+function fkRun(){var n=performance.now(),on=false;K.forEach(function(k){var f=k._f;if(!f)return;var t=(n-f.t)/fkD;if(t>=1||night)fkRest(k,f.v);else{on=true;try{fkCard(k,f.o,f.v,Math.max(0,t))}catch(e){fkRest(k,f.v)}}});fkOn=on;if(on)requestAnimationFrame(fkRun)}
 /* the colours of the picture on screen; painting starts again from nothing, so an old colour cannot stay */
 function fkColours(){var g=getComputedStyle(st),q=function(a,b){return g.getPropertyValue("--"+a).trim()||b};fkCol={k1:q("k1","#2b313d"),k2:q("k2","#1b202a"),k3:q("k3","#151922"),k4:q("k4","#242a36"),gl:q("gl","rgba(255,196,120,.20)"),dg:q("dg","#fbf6ea")};for(var z in fkFaces)fkFaces[z].width=0;fkFaces={};K.forEach(function(k,i){fkRest(k,V[i])})}
 function setK(i,v){var k=K[i],o=V[i];if(o===v){if(k._f&&performance.now()-k._f.t>1500)fkRest(k,v);return}V[i]=v;
