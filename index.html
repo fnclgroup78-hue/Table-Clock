@@ -515,7 +515,7 @@ function draw(){
   setTxt($("#sG"),tag);if(setTxt($("#sT").firstElementChild,ttl)||(!night&&card._n))fitTitle();card._n=night;setTxt($("#sS"),sub);
   if(/^https:\/\//.test(art)&&im._bad!==art){if(im.getAttribute("src")!==art){im.src=art;$("#npa").style.backgroundImage="none"}im.hidden=false}else{im.hidden=true;if(im.getAttribute("src")&&!art)im.removeAttribute("src")}
   $("#sF").style.width=(SP.dur?p/SP.dur*100:0).toFixed(2)+"%";setTxt($("#s0"),fmt(p));setTxt($("#s1"),fmt(SP.dur));
-  $("#np").classList.toggle("no",!(c&&it));if(it)setTxt($("#nT"),it.t+(it.s?" \u00b7 "+it.s.split(" \u00b7 ")[0]:""));
+  $("#np").classList.toggle("no",!(c&&it));if(it)setTxt($("#nT"),msg&&(NEED||busy)?SP.msg:it.t+(it.s?" \u00b7 "+it.s.split(" \u00b7 ")[0]:""));
   $("#npa").style.backgroundImage=im.hidden?"url(th/"+cur+".jpg"+pv(cur)+")":'url("'+encodeURI(decodeURI(art)).replace(/["()\\]/g,"")+'")';
   document.querySelectorAll(".pp").forEach(function(pp){var want=SP.playing?"pause":"play";if(pp._s!==want){pp._s=want;pp.innerHTML=I[want]}});
 }
@@ -547,7 +547,7 @@ function api(m,p,again,body){
    .then(function(r){if(r.status===401&&!again){SP.exp=0;return api(m,p,true,body)}return r});
 }
 function logout(msg){
-  ["spAcc","spExp","spRef","spVer","spState","spLast","spScope"].forEach(lsDel);if(PL){try{PL.disconnect()}catch(e){}PL=null;ME=""}SP.sc="";
+  ["spAcc","spExp","spRef","spVer","spState","spLast","spScope"].forEach(lsDel);clearTimeout(HK);if(PL){try{PL.disconnect()}catch(e){}PL=null;ME=""}LOCK=true;NEED=0;SP.sc="";
   SP.acc="";SP.exp=0;SP.ref="";SP.item=null;SP.playing=false;SP.dur=0;SP.err=msg||"";clearTimeout(SP.pt);draw();refreshPanel();
 }
 function fail(e){
@@ -588,37 +588,71 @@ function poll(){
 
 /* ---- the clock as a Spotify player of its own (Spotify's official Web Playback SDK) ----
    iPadOS puts a paused Spotify app to sleep and nothing outside can wake it, so the clock starts the music here instead. */
-var PL=null,ME="",PLE="",sdk=0;
+var PL=null,ME="",PLE="",sdk=0,MINE={},LOCK=true,NEED=0,RV=null,HK=null,bad=0;
 function player(){
   if(PL||!connected()||!canPlay())return;
   if(!window.Spotify){if(sdk)return;sdk=1;window.onSpotifyWebPlaybackSDKReady=player;var x=document.createElement("script");x.src="https://sdk.scdn.co/spotify-player.js";x.onerror=function(){sdk=0;x.remove();PLE="Can't load Spotify's player. Trying again...";setTimeout(player,60000)};document.head.appendChild(x);return}
-  PL=new Spotify.Player({name:"Table Clock",volume:1,getOAuthToken:function(cb){token().then(cb,function(){})}});
-  PL.addListener("ready",function(q){ME=q.device_id;PLE="";refreshPanel()});
-  PL.addListener("not_ready",function(){ME="";refreshPanel()});
-  PL.addListener("initialization_error",function(q){PLE="This browser can't play Spotify music here ("+q.message+").";ME="";refreshPanel()});
-  PL.addListener("authentication_error",function(q){PLE="Spotify did not allow the clock to play ("+q.message+"). Tap Disconnect, then connect again.";ME="";refreshPanel()});
-  PL.addListener("account_error",function(){PLE="Playing here needs a Spotify Premium plan that works on computers.";ME="";refreshPanel()});
-  PL.addListener("playback_error",function(){schedule(1500)});
-  PL.addListener("autoplay_failed",function(){say("Tap play once more to start the music")});
-  PL.addListener("player_state_changed",function(){schedule(500)});
-  PL.connect();
+  var p=PL=new Spotify.Player({name:"Table Clock",volume:1,getOAuthToken:function(cb){token().then(cb,function(){})}}),on=function(n,f){p.addListener(n,function(q){if(PL===p)f(q||{})})};
+  on("ready",function(q){ME=q.device_id;MINE[ME]=1;PLE="";refreshPanel();health(240000);if(LOCK&&!busy)hint("Tap the clock once to allow sound",20000)});
+  on("not_ready",function(){ME="";refreshPanel();health(5000)});
+  on("initialization_error",function(q){PLE="This browser can't play Spotify music here ("+q.message+").";ME="";refreshPanel()});
+  on("authentication_error",function(q){PLE="Spotify did not allow the clock to play ("+q.message+"). Tap Disconnect, then connect again.";ME="";refreshPanel()});
+  on("account_error",function(){PLE="Playing here needs a Spotify Premium plan that works on computers.";ME="";refreshPanel()});
+  on("playback_error",function(){schedule(1500)});
+  on("autoplay_failed",function(){LOCK=true;NEED=Date.now();hint("Tap the clock once to start the music",120000)});
+  on("player_state_changed",function(){schedule(500)});
+  p.connect();
 }
-document.addEventListener("visibilitychange",function(){if(!document.hidden&&PL&&!ME)PL.connect()});
-function pocket(){return !SP.devT||/phone|tablet/i.test(SP.devT)} /* phones and tablets fall asleep; speakers and computers do not */
+function hint(m,ms){say(m);SP.msgT=Date.now()+ms;draw()}
+/* Safari only lets sound start after a touch, so any touch on the clock counts */
+document.addEventListener("click",function(e){
+  if(!PL||!(LOCK||NEED))return;
+  try{PL.activateElement()}catch(x){}
+  LOCK=false;if(/^Tap the clock once/.test(SP.msg))SP.msgT=0;
+  if(NEED){var go=Date.now()-NEED<120000&&!(e.target.closest&&e.target.closest("[data-a]"));NEED=0;if(go)PL.resume()}
+  draw();
+},true);
+
+/* ---- keeping that player alive ----
+   When another app covers the clock, iPadOS freezes this page and Spotify drops the player without telling it.
+   So the clock asks Spotify now and then whether its player is still on the list, and connects again when it is not. */
+function listed(){return api("GET","/me/player/devices").then(function(r){return r.ok?r.json().then(function(j){return !!ME&&((j&&j.devices)||[]).some(function(d){return d.id===ME})}):null},function(){return null})}
+function until(ms){return new Promise(function(k){var t=Date.now(),z=setInterval(function(){if(ME||Date.now()-t>ms){clearInterval(z);k(!!ME)}},100)})}
+function sure(){return listed().then(function(v){return v===false?later(1200).then(listed):v})}
+function revive(){
+  if(RV)return RV;if(!canPlay()||!connected())return Promise.resolve(false);
+  var again=PL?function(){ME="";try{PL.disconnect()}catch(e){}return Promise.resolve(PL.connect()).catch(function(){}).then(function(){return until(5000)}).then(function(k){return k?sure():false})}:function(){return Promise.resolve(false)}, /* the same player first: it keeps its permission to make sound */
+      fresh=function(){if(PL)try{PL.disconnect()}catch(e){}PL=null;ME="";LOCK=true;player();return until(8000).then(function(k){return k?sure():false})};
+  RV=again().then(function(v){return v===false?fresh():true}).catch(function(){return false}).then(function(v){RV=null;bad=v===false?bad+1:0;refreshPanel();health(v===false?Math.min(240000,20000*Math.pow(2,bad-1)):240000);return v!==false});
+  return RV;
+}
+function health(ms){clearTimeout(HK);HK=setTimeout(function(){
+  if(!canPlay()||!connected())return;
+  if(document.hidden||busy||RV||(SP.playing&&MINE[SP.dev])){health(60000);return}
+  if(!PL){player();health(20000);return}
+  listed().then(function(v){if(v===false&&!busy)revive();else health(240000)});
+},ms)}
+document.addEventListener("visibilitychange",function(){if(!document.hidden&&PL)health(1000)});
+window.addEventListener("pageshow",function(e){if(e.persisted&&PL)health(1000)});window.addEventListener("online",function(){if(PL)health(2000)});
+function pocket(){return !SP.devT||/phone|tablet/i.test(SP.devT)||!!MINE[SP.dev]} /* phones and tablets fall asleep; speakers and computers do not */
 function now(){return api("GET","/me/player?additional_types=track,episode").then(function(r){return r.status===200?r.json():null})}
 function later(ms){return new Promise(function(k){setTimeout(k,ms)})}
 function here(){return later(2200).then(now).then(function(j){if(j&&j.is_playing&&j.device&&j.device.id===ME){apply(j);schedule(2500);return true}return false})}
 var busy=false;
-function playHere(a){
-  if(busy)return Promise.resolve();busy=true;clearTimeout(SP.pt);say("Starting the music here...");
-  var pos=Math.max(0,Math.round(curPos()*1000)),uri=SP.uri,ctx=SP.ctx,to=function(b){return api("PUT","/me/player/play?device_id="+encodeURIComponent(ME),false,b)};
-  return api("PUT","/me/player",false,{device_ids:[ME],play:true}).then(function(r){return r.ok?here():false})
-   .then(function(ok){if(ok||!uri)return ok;
-     var one=function(){return to({uris:[uri],position_ms:pos}).then(function(r){return r.ok?here():false})};
-     return ctx?to({context_uri:ctx,offset:{uri:uri},position_ms:pos}).then(function(r){return r.ok?here().then(function(k){return k||one()}):one()}):one()})
-   .then(function(ok){busy=false;
-     if(ok){SP.dev=ME;say("Playing on this clock");if(a==="next")PL.nextTrack();else if(a==="prev")PL.previousTrack();return}
-     SP.playing=false;say(uri?"Tap play once more to start the music":"Pick a song in Spotify first, then it plays here");schedule(3000)})
+function playHere(a,again){
+  if(busy&&!again)return Promise.resolve();busy=true;clearTimeout(SP.pt);say(again?"Connected again. Starting the music...":"Starting the music here...");
+  var no=0,pos=Math.max(0,Math.round(curPos()*1000)),uri=SP.uri,ctx=SP.ctx,ask=function(p,b){return api("PUT",p,false,b).then(function(r){no=r.ok?0:r.status;return r.ok?here():false})},to=function(b){return ask("/me/player/play?device_id="+encodeURIComponent(ME),b)},
+      one=function(){return to({uris:[uri],position_ms:pos})},
+      rest=function(){return !uri?false:ctx?to({context_uri:ctx,offset:{uri:uri},position_ms:pos}).then(function(k){return k||one()}):one()};
+  return (ME?ask("/me/player",{device_ids:[ME],play:true}):Promise.resolve(false)).then(function(ok){
+      if(ok||NEED)return ok;if(!no&&ME)return rest();if(again)return rest();
+      return (ME?listed():Promise.resolve(false)).then(function(v){ /* refused: is the clock still on Spotify's list? */
+        if(v!==false)return rest();
+        say("Reconnecting the clock's player...");
+        return revive().then(function(k){return k?playHere(a,true).then(function(){return "done"}):(no=no||404,false)})})})
+   .then(function(ok){if(ok==="done")return;busy=false;
+     if(ok){NEED=0;SP.dev=ME;say("Playing on this clock");if(a==="next")PL.nextTrack();else if(a==="prev")PL.previousTrack();return}
+     SP.playing=false;if(!NEED)say(!uri?"Pick a song in Spotify first, then it plays here":no===429?"Spotify is busy. Try again in a moment.":no===404||no>=500?"The clock's player lost Spotify. Close the clock and open it again.":no?"Spotify said no ("+no+")":"Tap play once more to start the music");else draw();schedule(3000)})
    .catch(function(e){busy=false;SP.playing=false;fail(e);schedule(3000)});
 }
 /* a phone or tablet can accept "play" while it sleeps and stay silent: look again, then play here */
@@ -647,12 +681,12 @@ function cmd(a){
 }
 function asleep(){SP.playing=false;if(canPlay()&&!PLE)say("The clock's player is starting. Tap play again in a moment.");else{say("Spotify is asleep. Tap here to fix it.",true);openPanel()}schedule(4000)}
 function spWake(a){ /* no active device: play on the clock itself, or on the speaker or computer used last */
-  if(ME&&pocket())return playHere(a);
+  if((ME||PL)&&pocket())return playHere(a);
   say("Waking Spotify...");
   return api("GET","/me/player/devices").then(function(r){return r.ok?r.json():{devices:[]}}).then(function(j){
     var L=((j&&j.devices)||[]).filter(function(d){return d.id&&!d.is_restricted&&d.id!==ME}),d=null;
     L.forEach(function(x){if(x.id===SP.dev)d=x});if(!d&&!ME)d=L[0];
-    if(!d)return ME?playHere(a):asleep();
+    if(!d)return ME||PL?playHere(a):asleep();
     return api("PUT","/me/player",false,{device_ids:[d.id],play:true}).then(function(r){
       if(!r.ok)return ME?playHere(a):asleep();
       SP.dev=d.id;SP.devT=d.type||"";
